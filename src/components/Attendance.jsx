@@ -4,8 +4,9 @@ import AddSubjectModal from './AddSubjectModal'
 import SubjectCard from './SubjectCard'
 
 export default function Attendance() {
-  const { subjects, today, addSubject, removeSubject, toggleAbsence, getSubjectStats, isTodayScheduled } = useAttendance()
+  const { subjects, today, addSubject, updateSubject, removeSubject, toggleAbsence, getSubjectStats, isTodayScheduled } = useAttendance()
   const [showModal, setShowModal] = useState(false)
+  const [editingSubject, setEditingSubject] = useState(null)
   const todaySubjects = subjects.filter(s => isTodayScheduled(s))
   return (
     
@@ -61,6 +62,7 @@ export default function Attendance() {
             today={today}
             onToggleAbsence={toggleAbsence}
             onRemove={removeSubject}
+            onEdit={subjectToEdit => setEditingSubject(subjectToEdit)}
           />
         ))
       )}
@@ -69,6 +71,14 @@ export default function Attendance() {
         <AddSubjectModal
           onAdd={addSubject}
           onClose={() => setShowModal(false)}
+        />
+      )}
+
+      {editingSubject && (
+        <AddSubjectModal
+          subject={editingSubject}
+          onSave={updateSubject}
+          onClose={() => setEditingSubject(null)}
         />
       )}
     </div>

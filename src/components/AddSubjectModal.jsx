@@ -12,12 +12,13 @@ const DAY_OPTIONS = [
 
 const PERIOD_OPTIONS = [1, 2, 3, 4]
 
-export default function AddSubjectModal({ onAdd, onClose }) {
-  const [name, setName] = useState('')
-  const [maxAbsent, setMaxAbsent] = useState(3)
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-  const [schedule, setSchedule] = useState([]) // [{ day, periods[] }]
+export default function AddSubjectModal({ subject, onAdd, onSave, onClose }) {
+  const isEditing = Boolean(subject)
+  const [name, setName] = useState(subject?.name || '')
+  const [maxAbsent, setMaxAbsent] = useState(subject?.maxAbsent || 3)
+  const [startDate, setStartDate] = useState(subject?.startDate || '')
+  const [endDate, setEndDate] = useState(subject?.endDate || '')
+  const [schedule, setSchedule] = useState(subject?.schedule || []) // [{ day, periods[] }]
   const [selectedDay, setSelectedDay] = useState(null)
   const [selectedPeriods, setSelectedPeriods] = useState([])
 
@@ -54,7 +55,9 @@ export default function AddSubjectModal({ onAdd, onClose }) {
 
   function handleSubmit() {
     if (!name.trim() || !startDate || !endDate || schedule.length === 0) return
-    onAdd({ name: name.trim(), maxAbsent: parseInt(maxAbsent), startDate, endDate, schedule })
+    const details = { name: name.trim(), maxAbsent: parseInt(maxAbsent), startDate, endDate, schedule }
+    if (isEditing) onSave(subject.id, details)
+    else onAdd(details)
     onClose()
   }
 
@@ -62,7 +65,7 @@ export default function AddSubjectModal({ onAdd, onClose }) {
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-md space-y-4 p-5">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">Add Subject</h2>
+          <h2 className="text-lg font-bold">{isEditing ? 'Edit Subject' : 'Add Subject'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
         </div>
 
@@ -180,7 +183,7 @@ export default function AddSubjectModal({ onAdd, onClose }) {
           disabled={!name.trim() || !startDate || !endDate || schedule.length === 0}
           className="w-full py-2.5 bg-blue-500 disabled:opacity-40 hover:bg-blue-600 text-white rounded-xl text-sm font-medium transition-colors"
         >
-          Add Subject
+          {isEditing ? 'Save Changes' : 'Add Subject'}
         </button>
       </div>
     </div>

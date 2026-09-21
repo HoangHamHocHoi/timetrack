@@ -2,7 +2,7 @@ import { useState } from 'react'
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-export default function SubjectCard({ subject, stats, isScheduledToday, today, onToggleAbsence, onRemove }) {
+export default function SubjectCard({ subject, stats, isScheduledToday, today, onToggleAbsence, onRemove, onEdit }) {
   const [expanded, setExpanded] = useState(false)
   const { absenceCount, totalSessions, attendanceRate, remainingAbsences } = stats
 
@@ -33,6 +33,19 @@ export default function SubjectCard({ subject, stats, isScheduledToday, today, o
           {statusIcon} {remainingAbsences > 0 ? `${remainingAbsences} left` : 'No absences left'}
         </span>
       </div>
+
+      <button
+        onClick={() => setExpanded(value => !value)}
+        className="text-xs text-blue-500 hover:text-blue-700"
+      >
+        {expanded ? 'Hide absence log' : 'Show absence log'}
+      </button>
+      <button
+        onClick={() => onEdit(subject)}
+        className="text-xs text-gray-500 hover:text-gray-700"
+      >
+        Edit subject
+      </button>
 
       {/* Progress bar */}
       <div>

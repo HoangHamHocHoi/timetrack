@@ -5,8 +5,20 @@ const STORAGE_KEY = 'attendance'
 function getInitialData() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return JSON.parse(raw)
-  } catch {}
+    const parsed = raw ? JSON.parse(raw) : null
+    if (parsed && Array.isArray(parsed.subjects)) {
+      return {
+        subjects: parsed.subjects.filter(subject => (
+          subject &&
+          typeof subject === 'object' &&
+          Array.isArray(subject.schedule) &&
+          Array.isArray(subject.absences)
+        )),
+      }
+    }
+  } catch {
+    return { subjects: [] }
+  }
   return { subjects: [] }
 }
 
@@ -26,6 +38,14 @@ export default function useAttendance() {
       absences: []
     }
     setData(prev => ({ subjects: [...prev.subjects, newSubject] }))
+  }
+
+  function updateSubject(subjectId, details) {
+    setData(prev => ({
+      subjects: prev.subjects.map(subject => subject.id === subjectId
+        ? { ...subject, ...details }
+        : subject),
+    }))
   }
 
   function removeSubject(id) {
@@ -83,6 +103,7 @@ export default function useAttendance() {
     subjects: data.subjects,
     today,
     addSubject,
+    updateSubject,
     removeSubject,
     toggleAbsence,
     getSubjectStats,
