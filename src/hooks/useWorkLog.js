@@ -1,36 +1,45 @@
 import { useEffect, useState } from 'react'
 
 const STORAGE_KEY = 'worklog'
+const DEFAULT_CYCLE = { startDay: 1, endDay: 31, payDay: 5 }
 
-function getToday() {
-  return new Date().toISOString().slice(0, 10)
-}
-
-function formatLocalDate(date) {
+function formatDate(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-function getMonthStart(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`
+function daysInMonth(year, month) {
+  return new Date(year, month + 1, 0).getDate()
 }
 
-function getMonthEnd(date = new Date()) {
-  return formatLocalDate(new Date(date.getFullYear(), date.getMonth() + 1, 0))
+function clampDay(day) {
+  return Math.min(31, Math.max(1, Number(day) || 1))
 }
 
-function createJob({ name = 'Main job', hourlyRate = 1200, logs = {}, payCycle } = {}) {
-  const now = new Date()
+function normalizeCycle(cycle) {
   return {
-    id: `job_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    name,
-    hourlyRate,
-    logs,
-    payCycle: payCycle || {
-      startDate: getMonthStart(now),
-      endDate: getMonthEnd(now),
-      payDate: getMonthEnd(now),
-    },
+    startDay: clampDay(cycle?.startDay ?? DEFAULT_CYCLE.startDay),
+    endDay: clampDay(cycle?.endDay ?? DEFAULT_CYCLE.endDay),
+    payDay: clampDay(cycle?.payDay ?? DEFAULT_CYCLE.payDay),
   }
+}
+
+function createShift(jobId, hours, location = '') {
+  return {
+    id: `shift_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    jobId,
+    hours: Number(hours) || 0,
+    location: location.trim(),
+  }
+}
+
+function normalizeLogs(logs, jobId) {
+  if (!logs || typeof logs !== 'object' || Array.isArray(logs)) return {}
+  return Object.fromEntries(Object.entries(logs).map(([date, value]) => [
+    date,
+    Array.isArray(value)
+      ? value.map(shift => ({ ...shift, jobId: shift.jobId || jobId, hours: Number(shift.hours) || 0 }))
+      : [createShift(jobId, value)],
+  ]))
 }
 
 function normalizeJob(job) {
@@ -39,39 +48,58 @@ function normalizeJob(job) {
     id: job.id || `job_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name: job.name || 'Untitled job',
     hourlyRate: Number(job.hourlyRate) > 0 ? Number(job.hourlyRate) : 1200,
-    logs: job.logs && typeof job.logs === 'object' && !Array.isArray(job.logs) ? job.logs : {},
-    payCycle: {
-      startDate: job.payCycle?.startDate || getMonthStart(),
-      endDate: job.payCycle?.endDate || getMonthEnd(),
-      payDate: job.payCycle?.payDate || getMonthEnd(),
-    },
+    logs: normalizeLogs(job.logs, job.id),
   }
+}
+
+function createJob({ name = 'Main job', hourlyRate = 1200, logs = {} } = {}) {
+  const id = `job_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  return { id, name, hourlyRate: Number(hourlyRate) || 1200, logs: normalizeLogs(logs, id) }
 }
 
 function getInitialData() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const parsed = raw ? JSON.parse(raw) : null
-
     if (parsed && Array.isArray(parsed.jobs)) {
       const jobs = parsed.jobs.map(normalizeJob)
-      return { jobs: jobs.length ? jobs : [createJob()] }
+      return { jobs: jobs.length ? jobs : [createJob()], payCycle: normalizeCycle(parsed.payCycle) }
     }
-
     if (parsed && typeof parsed === 'object') {
       return {
-        jobs: [createJob({
-          name: 'Main job',
-          hourlyRate: parsed.settings?.hourlyRate,
-          logs: parsed.logs,
-        })],
+        jobs: [createJob({ name: 'Main job', hourlyRate: parsed.settings?.hourlyRate, logs: parsed.logs })],
+        payCycle: { ...DEFAULT_CYCLE },
       }
     }
   } catch {
-    return { jobs: [createJob()] }
+    return { jobs: [createJob()], payCycle: { ...DEFAULT_CYCLE } }
+  }
+  return { jobs: [createJob()], payCycle: { ...DEFAULT_CYCLE } }
+}
+
+function getCycleDates(cycle, reference = new Date()) {
+  const year = reference.getFullYear()
+  const month = reference.getMonth()
+  const startDay = Math.min(cycle.startDay, daysInMonth(year, month))
+  const endDay = Math.min(cycle.endDay, daysInMonth(year, month))
+  let start = new Date(year, month, startDay)
+  let end = new Date(year, month, endDay)
+
+  if (cycle.startDay <= cycle.endDay) {
+    if (reference.getDate() < startDay) {
+      start = new Date(year, month - 1, Math.min(cycle.startDay, daysInMonth(year, month - 1)))
+      end = new Date(year, month - 1, Math.min(cycle.endDay, daysInMonth(year, month - 1)))
+    }
+  } else if (reference.getDate() >= startDay) {
+    end = new Date(year, month + 1, Math.min(cycle.endDay, daysInMonth(year, month + 1)))
+  } else {
+    start = new Date(year, month - 1, Math.min(cycle.startDay, daysInMonth(year, month - 1)))
   }
 
-  return { jobs: [createJob()] }
+  let payDate = new Date(end.getFullYear(), end.getMonth(), Math.min(cycle.payDay, daysInMonth(end.getFullYear(), end.getMonth())))
+  if (payDate <= end) payDate = new Date(end.getFullYear(), end.getMonth() + 1, Math.min(cycle.payDay, daysInMonth(end.getFullYear(), end.getMonth() + 1)))
+
+  return { startDate: formatDate(start), endDate: formatDate(end), payDate: formatDate(payDate) }
 }
 
 export default function useWorkLog() {
@@ -84,70 +112,60 @@ export default function useWorkLog() {
 
   const jobs = data.jobs
   const selectedJob = jobs.find(job => job.id === selectedJobId) || jobs[0]
-  const today = getToday()
+  const today = formatDate(new Date())
+  const cycle = normalizeCycle(data.payCycle)
 
   function addJob(details) {
     const newJob = createJob(details)
-    setData(prev => ({ jobs: [...prev.jobs, newJob] }))
+    setData(prev => ({ ...prev, jobs: [...prev.jobs, newJob] }))
     setSelectedJobId(newJob.id)
   }
 
   function updateJob(jobId, details) {
-    setData(prev => ({
-      jobs: prev.jobs.map(job => job.id === jobId ? normalizeJob({ ...job, ...details }) : job),
-    }))
+    setData(prev => ({ ...prev, jobs: prev.jobs.map(job => job.id === jobId ? normalizeJob({ ...job, ...details }) : job) }))
   }
 
   function removeJob(jobId) {
     if (jobs.length === 1) return
-    if (jobId === selectedJob?.id) {
-      const nextJob = jobs.find(job => job.id !== jobId)
-      setSelectedJobId(nextJob?.id)
-    }
-    setData(prev => ({ jobs: prev.jobs.filter(job => job.id !== jobId) }))
+    if (jobId === selectedJob?.id) setSelectedJobId(jobs.find(job => job.id !== jobId)?.id)
+    setData(prev => ({ ...prev, jobs: prev.jobs.filter(job => job.id !== jobId) }))
   }
 
-  function logHoursForDate(dateStr, hours) {
+  function updatePayCycle(nextCycle) {
+    setData(prev => ({ ...prev, payCycle: normalizeCycle(nextCycle) }))
+  }
+
+  function getDayShifts(date) {
+    return jobs.flatMap(job => (job.logs[date] || []).map(shift => ({ ...shift, jobId: job.id, jobName: job.name, hourlyRate: job.hourlyRate })))
+  }
+
+  function addShift(date, { jobId, hours, location }) {
+    const shift = createShift(jobId, hours, location)
     setData(prev => ({
-      jobs: prev.jobs.map(job => job.id === selectedJob.id
-        ? { ...job, logs: { ...job.logs, [dateStr]: hours } }
-        : job),
+      ...prev,
+      jobs: prev.jobs.map(job => job.id === jobId ? { ...job, logs: { ...job.logs, [date]: [...(job.logs[date] || []), shift] } } : job),
     }))
   }
 
-  function removeLog(dateStr) {
+  function removeShift(date, shiftId) {
     setData(prev => ({
-      jobs: prev.jobs.map(job => {
-        if (job.id !== selectedJob.id) return job
-        const logs = { ...job.logs }
-        delete logs[dateStr]
-        return { ...job, logs }
-      }),
+      ...prev,
+      jobs: prev.jobs.map(job => ({ ...job, logs: { ...job.logs, [date]: (job.logs[date] || []).filter(shift => shift.id !== shiftId) } })),
     }))
   }
 
-  function setHourlyRate(rate) {
-    updateJob(selectedJob.id, { hourlyRate: rate })
+  function getSummary(startDate, endDate) {
+    return getAllShifts().reduce((summary, shift) => {
+      if (shift.date >= startDate && shift.date <= endDate) {
+        summary.totalHours += shift.hours
+        summary.totalPay += shift.hours * shift.hourlyRate
+      }
+      return summary
+    }, { totalHours: 0, totalPay: 0 })
   }
 
-  function updatePayCycle(payCycle) {
-    updateJob(selectedJob.id, { payCycle })
-  }
-
-  function getSummary(job, startDate, endDate) {
-    let totalHours = 0
-    Object.entries(job.logs).forEach(([date, hours]) => {
-      if (date >= startDate && date <= endDate) totalHours += Number(hours) || 0
-    })
-    return { totalHours, totalPay: totalHours * job.hourlyRate }
-  }
-
-  function getMonthSummary(year, month) {
-    return getSummary(
-      selectedJob,
-      `${year}-${String(month).padStart(2, '0')}-01`,
-      getMonthEnd(new Date(year, month - 1, 1)),
-    )
+  function getAllShifts() {
+    return jobs.flatMap(job => Object.entries(job.logs).flatMap(([date, shifts]) => shifts.map(shift => ({ ...shift, date, jobName: job.name, hourlyRate: job.hourlyRate }))))
   }
 
   return {
@@ -158,15 +176,13 @@ export default function useWorkLog() {
     addJob,
     updateJob,
     removeJob,
-    logs: selectedJob?.logs || {},
-    hourlyRate: selectedJob?.hourlyRate || 0,
-    payCycle: selectedJob?.payCycle,
-    today,
-    logHoursForDate,
-    removeLog,
-    setHourlyRate,
+    payCycle: cycle,
+    cycleDates: getCycleDates(cycle),
     updatePayCycle,
+    today,
+    getDayShifts,
+    addShift,
+    removeShift,
     getSummary,
-    getMonthSummary,
   }
 }
